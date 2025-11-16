@@ -16,6 +16,7 @@ cryptography-crypto = { path = "cryptography-crypto" }
 cryptography-keepalive = { path = "cryptography-keepalive" }
 cryptography-key-parsing = { path = "cryptography-key-parsing" }
 cryptography-openssl = { path = "cryptography-openssl" }
+cryptography-pqc = { path = "cryptography-pqc" }
 cryptography-x509 = { path = "cryptography-x509" }
 cryptography-x509-verification = { path = "cryptography-x509-verification" }
 foreign-types-shared.workspace = true

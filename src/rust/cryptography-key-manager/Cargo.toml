@@ -1,0 +1,25 @@
+[package]
+name = "cryptography-key-manager"
+version = "0.1.0"
+edition = "2021"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[dependencies]
+asn1 = { workspace = true }
+cfg-if = { workspace = true }
+cryptography-crypto = { path = "../cryptography-crypto" }
+libc = { version = "0.2.153", optional = true }
+openssl = { workspace = true }
+pqc-crystals-dilithium = { version = "0.5.1" }
+pqc-crystals-kyber = { version = "0.6.0" }
+zeroize = { version = "1.7.0", features = ["std", "alloc", "zeroize_derive"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = { version = "0.2.153" }
+
+[target.'cfg(windows)'.dependencies]
+winapi = { version = "0.3.9", features = ["winbase", "memoryapi", "errhandlingapi"] }
+
+[lib]
+crate-type = ["lib", "staticlib"]
