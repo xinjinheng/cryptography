@@ -296,5 +296,8 @@ class Backend:
     def pkcs7_supported(self) -> bool:
         return True
 
+    def pqc_supported(self) -> bool:
+        return hasattr(rust_openssl, 'pqc') and hasattr(rust_openssl.pqc, 'generate_kyber_key_pair')
+
 
 backend = Backend()
