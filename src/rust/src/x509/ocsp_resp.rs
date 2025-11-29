@@ -12,7 +12,7 @@ use pyo3::types::{PyAnyMethods, PyBytesMethods, PyListMethods};
 
 use crate::asn1::{big_byte_slice_to_py_int, oid_to_py_oid, py_uint_to_big_endian_bytes};
 use crate::error::{CryptographyError, CryptographyResult};
-use crate::x509::{certificate, crl, extensions, ocsp, py_to_datetime, sct};
+use crate::x509::{certificate, crl, extensions, ocsp, py_to_datetime, sct, sign};
 use crate::{exceptions, types, x509};
 
 const BASIC_RESPONSE_OID: asn1::ObjectIdentifier = asn1::oid!(1, 3, 6, 1, 5, 5, 7, 48, 1, 1);
@@ -142,6 +142,29 @@ impl OCSPResponse {
             "UNAUTHORIZED"
         };
         types::OCSP_RESPONSE_STATUS.get(py)?.getattr(attr)
+    }
+
+    fn verify_signature<'p>(
+        &self,
+        py: pyo3::Python<'p>,
+        responder_public_key: pyo3::Bound<'p, pyo3::PyAny>,
+    ) -> CryptographyResult<()> {
+        let basic_resp = self.requires_successful_response()?;
+        
+        // Encode the tbs_response_data to get the data that was signed
+        let tbs_response_data_der = asn1::write_single(&basic_resp.tbs_response_data)?;
+        
+        // Get the signature bytes
+        let signature_bytes = basic_resp.signature.as_bytes();
+        
+        // Verify the signature
+        sign::verify_signature_with_signature_algorithm(
+            py,
+            responder_public_key,
+            &basic_resp.signature_algorithm,
+            signature_bytes,
+            &tbs_response_data_der,
+        )
     }
 
     #[getter]

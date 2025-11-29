@@ -30,6 +30,115 @@ class OCSPResponseStatus(utils.Enum):
     UNAUTHORIZED = 6
 
 
+class OCSPStaplingVerifier:
+    """
+    A class for verifying OCSP stapling responses.
+    
+    This class allows verifying the status of a certificate using an embedded
+    OCSP response (stapling) during certificate verification.
+    """
+    def __init__(self, ocsp_response_der: bytes):
+        """
+        Initialize an OCSPStaplingVerifier with a DER-encoded OCSP response.
+        
+        :param ocsp_response_der: The DER-encoded OCSP response bytes.
+        """
+        self._ocsp_response = ocsp.load_der_ocsp_response(ocsp_response_der)
+        
+    def verify(
+        self,
+        certificate: x509.Certificate,
+        issuer_certificate: x509.Certificate,
+        *, 
+        verification_time: datetime.datetime | None = None,
+        allow_soft_fail: bool = False
+    ) -> bool:
+        """
+        Verify the OCSP stapling response for the given certificate.
+        
+        :param certificate: The certificate to check the status of.
+        :param issuer_certificate: The issuer of the certificate.
+        :param verification_time: The time to use for verification. If None, uses now.
+        :param allow_soft_fail: Whether to treat OCSP verification failures as warnings.
+        :return: True if the certificate is valid (not revoked), False otherwise.
+        :raises ValueError: If the OCSP response is invalid or cannot be verified.
+        """
+        # Check response status
+        if self._ocsp_response.response_status != OCSPResponseStatus.SUCCESSFUL:
+            if allow_soft_fail:
+                return True
+            raise ValueError(f"OCSP response status is not successful: {self._ocsp_response.response_status}")
+        
+        # Get verification time
+        verification_time = verification_time or datetime.datetime.now(datetime.timezone.utc)
+        
+        # Check responses
+        responses = list(self._ocsp_response.responses)
+        if not responses:
+            if allow_soft_fail:
+                return True
+            raise ValueError("OCSP response contains no responses")
+        
+        # Find the response for our certificate
+        cert_response = None
+        for response in responses:
+            # Check if this response matches our certificate
+            if (
+                response.cert_hash_algorithm == hashes.SHA1() and
+                response.cert_hash == certificate.fingerprint(hashes.SHA1()) or
+                response.cert_hash_algorithm == hashes.SHA256() and
+                response.cert_hash == certificate.fingerprint(hashes.SHA256()) or
+                response.cert_hash_algorithm == hashes.SHA384() and
+                response.cert_hash == certificate.fingerprint(hashes.SHA384()) or
+                response.cert_hash_algorithm == hashes.SHA512() and
+                response.cert_hash == certificate.fingerprint(hashes.SHA512())
+            ):
+                cert_response = response
+                break
+        
+        if not cert_response:
+            if allow_soft_fail:
+                return True
+            raise ValueError("OCSP response does not contain a status for the given certificate")
+        
+        # Check certificate status
+        if cert_response.cert_status == OCSPCertStatus.REVOKED:
+            return False
+        elif cert_response.cert_status == OCSPCertStatus.UNKNOWN:
+            if allow_soft_fail:
+                return True
+            raise ValueError("OCSP response reports unknown certificate status")
+        
+        # Check response validity period
+        if verification_time < cert_response.this_update:
+            if allow_soft_fail:
+                return True
+            raise ValueError("OCSP response is not yet valid")
+        if cert_response.next_update is not None and verification_time >= cert_response.next_update:
+            if allow_soft_fail:
+                return True
+            raise ValueError("OCSP response has expired")
+        
+        # Verify response signature
+        responder_certs = list(self._ocsp_response.certificates)
+        if responder_certs:
+            # Use the first responder certificate to verify signature
+            responder_cert = responder_certs[0]
+        else:
+            # Use the issuer certificate to verify signature
+            responder_cert = issuer_certificate
+        
+        try:
+            # Verify the signature using the new method
+            self._ocsp_response.verify_signature(responder_cert.public_key())
+        except Exception as e:
+            if allow_soft_fail:
+                return True
+            raise ValueError(f"OCSP response signature verification failed: {e}")
+        
+        return True
+
+
 _ALLOWED_HASHES = (
     hashes.SHA1,
     hashes.SHA224,
