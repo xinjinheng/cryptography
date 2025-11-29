@@ -1759,3 +1759,112 @@ class TestOCSPEdDSA:
         private_key.public_key().verify(
             resp.signature, resp.tbs_response_bytes
         )
+
+
+class TestOCSPStaplingVerifier:
+    def test_valid_ocsp_stapling(self, backend):
+        # Create a valid OCSP response
+        cert, issuer = _cert_and_issuer()
+        root_cert, private_key = _generate_root()
+        
+        current_time = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+        this_update = current_time - datetime.timedelta(days=1)
+        next_update = current_time + datetime.timedelta(days=1)
+        
+        builder = ocsp.OCSPResponseBuilder()
+        builder = builder.responder_id(ocsp.OCSPResponderEncoding.NAME, root_cert)
+        builder = builder.add_response(
+            cert, issuer, hashes.SHA256(), ocsp.OCSPCertStatus.GOOD, this_update, next_update
+        )
+        ocsp_resp = builder.sign(private_key, hashes.SHA256(), backend)
+        
+        # Create OCSPStaplingVerifier and verify
+        verifier = ocsp.OCSPStaplingVerifier(ocsp_resp.public_bytes(encoding=x509.Encoding.DER))
+        assert verifier.verify(cert, issuer, allow_soft_fail=False)
+
+    def test_expired_ocsp_stapling(self, backend):
+        # Create an expired OCSP response
+        cert, issuer = _cert_and_issuer()
+        root_cert, private_key = _generate_root()
+        
+        current_time = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+        this_update = current_time - datetime.timedelta(days=30)
+        next_update = current_time - datetime.timedelta(days=15)
+        
+        builder = ocsp.OCSPResponseBuilder()
+        builder = builder.responder_id(ocsp.OCSPResponderEncoding.NAME, root_cert)
+        builder = builder.add_response(
+            cert, issuer, hashes.SHA256(), ocsp.OCSPCertStatus.GOOD, this_update, next_update
+        )
+        ocsp_resp = builder.sign(private_key, hashes.SHA256(), backend)
+        
+        # Verify should fail with expired response
+        verifier = ocsp.OCSPStaplingVerifier(ocsp_resp.public_bytes(encoding=x509.Encoding.DER))
+        with pytest.raises(ValueError, match="OCSP response has expired"):
+            verifier.verify(cert, issuer, allow_soft_fail=False)
+
+    def test_revoked_ocsp_stapling(self, backend):
+        # Create a revoked OCSP response
+        cert, issuer = _cert_and_issuer()
+        root_cert, private_key = _generate_root()
+        
+        current_time = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+        this_update = current_time - datetime.timedelta(days=1)
+        next_update = current_time + datetime.timedelta(days=1)
+        revoked_date = current_time - datetime.timedelta(days=7)
+        
+        builder = ocsp.OCSPResponseBuilder()
+        builder = builder.responder_id(ocsp.OCSPResponderEncoding.NAME, root_cert)
+        builder = builder.add_response(
+            cert, issuer, hashes.SHA256(), ocsp.OCSPCertStatus.REVOKED, this_update, next_update,
+            revocation_time=revoked_date
+        )
+        ocsp_resp = builder.sign(private_key, hashes.SHA256(), backend)
+        
+        # Verify should fail with revoked status
+        verifier = ocsp.OCSPStaplingVerifier(ocsp_resp.public_bytes(encoding=x509.Encoding.DER))
+        with pytest.raises(ValueError, match="Certificate is revoked"):
+            verifier.verify(cert, issuer, allow_soft_fail=False)
+
+    def test_unknown_cert_ocsp_stapling(self, backend):
+        # Create an OCSP response for a different certificate
+        cert, issuer = _cert_and_issuer()
+        # Create another certificate
+        other_cert, other_private_key = _generate_root()
+        root_cert, private_key = _generate_root()
+        
+        current_time = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+        this_update = current_time - datetime.timedelta(days=1)
+        next_update = current_time + datetime.timedelta(days=1)
+        
+        builder = ocsp.OCSPResponseBuilder()
+        builder = builder.responder_id(ocsp.OCSPResponderEncoding.NAME, root_cert)
+        builder = builder.add_response(
+            other_cert, root_cert, hashes.SHA256(), ocsp.OCSPCertStatus.GOOD, this_update, next_update
+        )
+        ocsp_resp = builder.sign(private_key, hashes.SHA256(), backend)
+        
+        # Verify should fail with no matching response
+        verifier = ocsp.OCSPStaplingVerifier(ocsp_resp.public_bytes(encoding=x509.Encoding.DER))
+        with pytest.raises(ValueError, match="No OCSP response found for certificate"):
+            verifier.verify(cert, issuer, allow_soft_fail=False)
+
+    def test_ocsp_stapling_soft_fail(self, backend):
+        # Create an expired OCSP response
+        cert, issuer = _cert_and_issuer()
+        root_cert, private_key = _generate_root()
+        
+        current_time = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+        this_update = current_time - datetime.timedelta(days=30)
+        next_update = current_time - datetime.timedelta(days=15)
+        
+        builder = ocsp.OCSPResponseBuilder()
+        builder = builder.responder_id(ocsp.OCSPResponderEncoding.NAME, root_cert)
+        builder = builder.add_response(
+            cert, issuer, hashes.SHA256(), ocsp.OCSPCertStatus.GOOD, this_update, next_update
+        )
+        ocsp_resp = builder.sign(private_key, hashes.SHA256(), backend)
+        
+        # Verify should pass with soft fail
+        verifier = ocsp.OCSPStaplingVerifier(ocsp_resp.public_bytes(encoding=x509.Encoding.DER))
+        assert verifier.verify(cert, issuer, allow_soft_fail=True)
