@@ -7,7 +7,7 @@ from __future__ import annotations
 import abc
 import typing
 
-from cryptography import utils
+from cryptography import utils, config
 from cryptography.exceptions import UnsupportedAlgorithm, _Reasons
 from cryptography.hazmat._oid import ObjectIdentifier
 from cryptography.hazmat.bindings._rust import openssl as rust_openssl
@@ -405,13 +405,21 @@ class ECDSA(EllipticCurveSignatureAlgorithm):
         return self._deterministic_signing
 
 
-generate_private_key = rust_openssl.ec.generate_private_key
+@config.timeout()
+def generate_private_key(
+    curve: EllipticCurve,
+    backend: typing.Any = None,
+    timeout: float | None = None,
+) -> EllipticCurvePrivateKey:
+    return rust_openssl.ec.generate_private_key(curve, backend)
 
 
+@config.timeout()
 def derive_private_key(
     private_value: int,
     curve: EllipticCurve,
     backend: typing.Any = None,
+    timeout: float | None = None,
 ) -> EllipticCurvePrivateKey:
     if not isinstance(private_value, int):
         raise TypeError("private_value must be an integer type.")

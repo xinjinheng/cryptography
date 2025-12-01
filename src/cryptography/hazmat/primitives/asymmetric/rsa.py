@@ -9,6 +9,7 @@ import random
 import typing
 from math import gcd
 
+from cryptography import config
 from cryptography.hazmat.bindings._rust import openssl as rust_openssl
 from cryptography.hazmat.primitives import _serialization, hashes
 from cryptography.hazmat.primitives._asymmetric import AsymmetricPadding
@@ -159,10 +160,12 @@ RSAPrivateNumbers = rust_openssl.rsa.RSAPrivateNumbers
 RSAPublicNumbers = rust_openssl.rsa.RSAPublicNumbers
 
 
+@config.timeout()
 def generate_private_key(
     public_exponent: int,
     key_size: int,
     backend: typing.Any = None,
+    timeout: float | None = None,
 ) -> RSAPrivateKey:
     _verify_rsa_parameters(public_exponent, key_size)
     return rust_openssl.rsa.generate_private_key(public_exponent, key_size)

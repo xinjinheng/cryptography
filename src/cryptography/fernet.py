@@ -12,6 +12,7 @@ import typing
 from collections.abc import Iterable
 
 from cryptography import utils
+from cryptography.config import timeout
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
@@ -167,6 +168,42 @@ class Fernet:
             raise InvalidToken
         return unpadded
 
+    @timeout()
+    def encrypt_file(self, input_file: str, output_file: str, timeout: float | None = None) -> None:
+        """
+        Encrypts a file using Fernet encryption.
+
+        Args:
+            input_file: Path to the input file to encrypt.
+            output_file: Path to the output file to write encrypted data to.
+            timeout: Optional timeout in seconds for the encryption operation.
+        """
+        with open(input_file, 'rb') as f:
+            data = f.read()
+        
+        encrypted_data = self.encrypt(data)
+        
+        with open(output_file, 'wb') as f:
+            f.write(encrypted_data)
+
+    @timeout()
+    def decrypt_file(self, input_file: str, output_file: str, timeout: float | None = None) -> None:
+        """
+        Decrypts a file using Fernet encryption.
+
+        Args:
+            input_file: Path to the input file to decrypt.
+            output_file: Path to the output file to write decrypted data to.
+            timeout: Optional timeout in seconds for the decryption operation.
+        """
+        with open(input_file, 'rb') as f:
+            encrypted_data = f.read()
+        
+        decrypted_data = self.decrypt(encrypted_data)
+        
+        with open(output_file, 'wb') as f:
+            f.write(decrypted_data)
+
 
 class MultiFernet:
     def __init__(self, fernets: Iterable[Fernet]):
@@ -215,10 +252,50 @@ class MultiFernet:
                 pass
         raise InvalidToken
 
-    def extract_timestamp(self, msg: bytes | str) -> int:
+    def extract_timestamp(self, token: bytes | str) -> int:
         for f in self._fernets:
             try:
-                return f.extract_timestamp(msg)
+                return f.extract_timestamp(token)
             except InvalidToken:
                 pass
         raise InvalidToken
+
+
+@timeout()
+def encrypt_file(
+    key: bytes | str,
+    input_file: str,
+    output_file: str,
+    timeout: float | None = None
+) -> None:
+    """
+    Encrypts a file using Fernet encryption.
+
+    Args:
+        key: Fernet key to use for encryption.
+        input_file: Path to the input file to encrypt.
+        output_file: Path to the output file to write encrypted data to.
+        timeout: Optional timeout in seconds for the encryption operation.
+    """
+    fernet = Fernet(key)
+    fernet.encrypt_file(input_file, output_file, timeout)
+
+
+@timeout()
+def decrypt_file(
+    key: bytes | str,
+    input_file: str,
+    output_file: str,
+    timeout: float | None = None
+) -> None:
+    """
+    Decrypts a file using Fernet encryption.
+
+    Args:
+        key: Fernet key to use for decryption.
+        input_file: Path to the input file to decrypt.
+        output_file: Path to the output file to write decrypted data to.
+        timeout: Optional timeout in seconds for the decryption operation.
+    """
+    fernet = Fernet(key)
+    fernet.decrypt_file(input_file, output_file, timeout)
