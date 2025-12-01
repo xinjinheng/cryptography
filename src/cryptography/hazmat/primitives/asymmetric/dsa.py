@@ -7,6 +7,7 @@ from __future__ import annotations
 import abc
 import typing
 
+from cryptography import config
 from cryptography.hazmat.bindings._rust import openssl as rust_openssl
 from cryptography.hazmat.primitives import _serialization, hashes
 from cryptography.hazmat.primitives.asymmetric import utils as asym_utils
@@ -163,8 +164,10 @@ DSAPublicNumbers = rust_openssl.dsa.DSAPublicNumbers
 DSAParameterNumbers = rust_openssl.dsa.DSAParameterNumbers
 
 
+@config.timeout()
 def generate_parameters(
-    key_size: int, backend: typing.Any = None
+    key_size: int, backend: typing.Any = None,
+    timeout: float | None = None
 ) -> DSAParameters:
     if key_size not in (1024, 2048, 3072, 4096):
         raise ValueError("Key size must be 1024, 2048, 3072, or 4096 bits.")
@@ -172,8 +175,10 @@ def generate_parameters(
     return rust_openssl.dsa.generate_parameters(key_size)
 
 
+@config.timeout()
 def generate_private_key(
-    key_size: int, backend: typing.Any = None
+    key_size: int, backend: typing.Any = None,
+    timeout: float | None = None
 ) -> DSAPrivateKey:
-    parameters = generate_parameters(key_size)
+    parameters = generate_parameters(key_size, backend, timeout)
     return parameters.generate_private_key()

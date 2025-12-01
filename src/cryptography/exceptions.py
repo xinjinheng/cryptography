@@ -50,3 +50,16 @@ class InternalError(Exception):
 
 class InvalidKey(Exception):
     pass
+
+
+class CryptographyTimeoutError(TimeoutError):
+    def __init__(self, message: str, operation_type: str, elapsed_time: float) -> None:
+        super().__init__(message)
+        self.operation_type = operation_type
+        self.elapsed_time = elapsed_time
+        self.context = None
+
+
+# Add context attribute to all existing exception classes
+for cls in [UnsupportedAlgorithm, AlreadyFinalized, AlreadyUpdated, NotYetFinalized, InvalidTag, InvalidSignature, InternalError, InvalidKey]:
+    cls.context = None
