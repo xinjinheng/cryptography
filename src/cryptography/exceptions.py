@@ -2,51 +2,83 @@
 # 2.0, and the BSD License. See the LICENSE file in the root of this repository
 # for complete details.
 
-from __future__ import annotations
-
-import typing
-
-from cryptography.hazmat.bindings._rust import exceptions as rust_exceptions
-
-if typing.TYPE_CHECKING:
-    from cryptography.hazmat.bindings._rust import openssl as rust_openssl
-
-_Reasons = rust_exceptions._Reasons
-
-
-class UnsupportedAlgorithm(Exception):
-    def __init__(self, message: str, reason: _Reasons | None = None) -> None:
-        super().__init__(message)
-        self._reason = reason
-
 
 class AlreadyFinalized(Exception):
-    pass
+    def __init__(self, *args, **kwargs):
+        self.context = kwargs.pop('context', None)
+        super().__init__(*args, **kwargs)
 
 
 class AlreadyUpdated(Exception):
-    pass
-
-
-class NotYetFinalized(Exception):
-    pass
+    def __init__(self, *args, **kwargs):
+        self.context = kwargs.pop('context', None)
+        super().__init__(*args, **kwargs)
 
 
 class InvalidTag(Exception):
-    pass
+    def __init__(self, *args, **kwargs):
+        self.context = kwargs.pop('context', None)
+        super().__init__(*args, **kwargs)
+
+
+class UnsupportedAlgorithm(Exception):
+    def __init__(self, *args, **kwargs):
+        self.context = kwargs.pop('context', None)
+        super().__init__(*args, **kwargs)
 
 
 class InvalidSignature(Exception):
-    pass
+    def __init__(self, *args, **kwargs):
+        self.context = kwargs.pop('context', None)
+        super().__init__(*args, **kwargs)
+
+
+class AlreadySigned(Exception):
+    def __init__(self, *args, **kwargs):
+        self.context = kwargs.pop('context', None)
+        super().__init__(*args, **kwargs)
+
+
+class NotYetFinalized(Exception):
+    def __init__(self, *args, **kwargs):
+        self.context = kwargs.pop('context', None)
+        super().__init__(*args, **kwargs)
 
 
 class InternalError(Exception):
-    def __init__(
-        self, msg: str, err_code: list[rust_openssl.OpenSSLError]
-    ) -> None:
-        super().__init__(msg)
-        self.err_code = err_code
+    def __init__(self, *args, **kwargs):
+        self.context = kwargs.pop('context', None)
+        super().__init__(*args, **kwargs)
+
+
+class AlreadyVerified(Exception):
+    def __init__(self, *args, **kwargs):
+        self.context = kwargs.pop('context', None)
+        super().__init__(*args, **kwargs)
 
 
 class InvalidKey(Exception):
-    pass
+    def __init__(self, *args, **kwargs):
+        self.context = kwargs.pop('context', None)
+        super().__init__(*args, **kwargs)
+
+
+class InvalidToken(Exception):
+    def __init__(self, *args, **kwargs):
+        self.context = kwargs.pop('context', None)
+        super().__init__(*args, **kwargs)
+
+
+class CryptographyTimeoutError(TimeoutError):
+    def __init__(self, operation_type, elapsed_time, *args, **kwargs):
+        self.operation_type = operation_type
+        self.elapsed_time = elapsed_time
+        self.context = kwargs.pop('context', None)
+        message = f"Operation '{operation_type}' timed out after {elapsed_time:.2f} seconds"
+        super().__init__(message, *args, **kwargs)
+
+
+class ConfigurationError(Exception):
+    def __init__(self, *args, **kwargs):
+        self.context = kwargs.pop('context', None)
+        super().__init__(*args, **kwargs)

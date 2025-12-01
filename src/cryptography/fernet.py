@@ -45,6 +45,60 @@ class Fernet:
         self._signing_key = key[:16]
         self._encryption_key = key[16:]
 
+    def encrypt_file(
+        self,
+        input_file_path: str,
+        output_file_path: str,
+        timeout: float | None = None,
+    ) -> None:
+        """Encrypt a file using Fernet encryption.
+
+        Args:
+            input_file_path: Path to the input file to encrypt.
+            output_file_path: Path to the output file where encrypted data will be written.
+            timeout: Timeout in seconds for the encryption operation. If None, use the global default timeout.
+        """
+        from cryptography.utils import timeout as timeout_decorator
+
+        @timeout_decorator(operation_type="Fernet file encryption", timeout_seconds=timeout)
+        def _encrypt_file():
+            with open(input_file_path, 'rb') as input_file:
+                data = input_file.read()
+
+            encrypted_data = self.encrypt(data)
+
+            with open(output_file_path, 'wb') as output_file:
+                output_file.write(encrypted_data)
+
+        _encrypt_file()
+
+    def decrypt_file(
+        self,
+        input_file_path: str,
+        output_file_path: str,
+        timeout: float | None = None,
+    ) -> None:
+        """Decrypt a file using Fernet encryption.
+
+        Args:
+            input_file_path: Path to the input file to decrypt.
+            output_file_path: Path to the output file where decrypted data will be written.
+            timeout: Timeout in seconds for the decryption operation. If None, use the global default timeout.
+        """
+        from cryptography.utils import timeout as timeout_decorator
+
+        @timeout_decorator(operation_type="Fernet file decryption", timeout_seconds=timeout)
+        def _decrypt_file():
+            with open(input_file_path, 'rb') as input_file:
+                encrypted_data = input_file.read()
+
+            decrypted_data = self.decrypt(encrypted_data)
+
+            with open(output_file_path, 'wb') as output_file:
+                output_file.write(decrypted_data)
+
+        _decrypt_file()
+
     @classmethod
     def generate_key(cls) -> bytes:
         return base64.urlsafe_b64encode(os.urandom(32))

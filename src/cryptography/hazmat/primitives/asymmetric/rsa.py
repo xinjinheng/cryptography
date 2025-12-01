@@ -163,9 +163,16 @@ def generate_private_key(
     public_exponent: int,
     key_size: int,
     backend: typing.Any = None,
+    timeout: float | None = None,
 ) -> RSAPrivateKey:
-    _verify_rsa_parameters(public_exponent, key_size)
-    return rust_openssl.rsa.generate_private_key(public_exponent, key_size)
+    from cryptography.utils import timeout as timeout_decorator
+
+    @timeout_decorator(operation_type="RSA key generation", timeout_seconds=timeout)
+    def _generate_private_key():
+        _verify_rsa_parameters(public_exponent, key_size)
+        return rust_openssl.rsa.generate_private_key(public_exponent, key_size)
+
+    return _generate_private_key()
 
 
 def _verify_rsa_parameters(public_exponent: int, key_size: int) -> None:
