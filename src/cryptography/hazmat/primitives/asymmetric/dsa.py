@@ -7,10 +7,12 @@ from __future__ import annotations
 import abc
 import typing
 
+from cryptography.exceptions import add_exception_context
 from cryptography.hazmat.bindings._rust import openssl as rust_openssl
 from cryptography.hazmat.primitives import _serialization, hashes
 from cryptography.hazmat.primitives.asymmetric import utils as asym_utils
 from cryptography.utils import Buffer
+from cryptography.utils.timeout import timeout
 
 
 class DSAParameters(metaclass=abc.ABCMeta):
@@ -163,17 +165,42 @@ DSAPublicNumbers = rust_openssl.dsa.DSAPublicNumbers
 DSAParameterNumbers = rust_openssl.dsa.DSAParameterNumbers
 
 
+@timeout(operation_type="dsa_generate_parameters")
 def generate_parameters(
-    key_size: int, backend: typing.Any = None
+    key_size: int, backend: backend.DSAParametersBackend | None = None,
+    *, timeout: typing.Optional[float] = None
 ) -> DSAParameters:
+    """
+    Generate DSA parameters.
+
+    :param timeout: Maximum time in seconds to allow for parameter generation. Defaults to the global default timeout or CRYPTOGRAPHY_DEFAULT_TIMEOUT environment variable.
+    """
     if key_size not in (1024, 2048, 3072, 4096):
         raise ValueError("Key size must be 1024, 2048, 3072, or 4096 bits.")
+    try:
+        return rust_openssl.dsa.generate_parameters(key_size)
+    except Exception as e:
+        raise add_exception_context(e, {
+            "operation": "dsa_generate_parameters",
+            "key_size": key_size
+        })
 
-    return rust_openssl.dsa.generate_parameters(key_size)
 
-
+@timeout(operation_type="dsa_generate_private_key")
 def generate_private_key(
-    key_size: int, backend: typing.Any = None
+    key_size: int, backend: backend.DSAPrivateKeyBackend | None = None,
+    *, timeout: typing.Optional[float] = None
 ) -> DSAPrivateKey:
-    parameters = generate_parameters(key_size)
-    return parameters.generate_private_key()
+    """
+    Generate a DSA private key from existing parameters.
+
+    :param timeout: Maximum time in seconds to allow for key generation. Defaults to the global default timeout or CRYPTOGRAPHY_DEFAULT_TIMEOUT environment variable.
+    """
+    try:
+        parameters = generate_parameters(key_size, backend)
+        return parameters.generate_private_key()
+    except Exception as e:
+        raise add_exception_context(e, {
+            "operation": "dsa_generate_private_key",
+            "key_size": key_size
+        })

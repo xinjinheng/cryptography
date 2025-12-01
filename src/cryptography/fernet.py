@@ -6,16 +6,18 @@ from __future__ import annotations
 
 import base64
 import binascii
+import io
 import os
 import time
 import typing
 from collections.abc import Iterable
 
 from cryptography import utils
-from cryptography.exceptions import InvalidSignature
+from cryptography.exceptions import InvalidSignature, CryptographyTimeoutError, add_exception_context
 from cryptography.hazmat.primitives import hashes, padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.hmac import HMAC
+from cryptography.utils.timeout import timeout
 
 
 class InvalidToken(Exception):
@@ -104,6 +106,45 @@ class Fernet:
         # Verify the token was not tampered with.
         self._verify_signature(data)
         return timestamp
+
+    @timeout(operation_type="fernet_encrypt_file")
+    def encrypt_file(self, infile: io.BufferedReader, outfile: io.BufferedWriter, *, timeout: typing.Optional[float] = None) -> None:
+        """
+        Encrypts the contents of infile and writes the encrypted Fernet token to outfile.
+        
+        Args:
+            timeout: Maximum time in seconds to allow for encryption. Defaults to the global default timeout or CRYPTOGRAPHY_DEFAULT_TIMEOUT environment variable.
+        """
+        try:
+            data = infile.read()
+            encrypted_token = self.encrypt(data)
+            outfile.write(encrypted_token)
+        except Exception as e:
+            raise add_exception_context(e, {
+                "operation": "encrypt_file",
+                "file_size": infile.seek(0, io.SEEK_END),
+                "fernet_key_id": self._signing_key.hex()[:8] + "..."
+            })
+
+    @timeout(operation_type="fernet_decrypt_file")
+    def decrypt_file(self, infile: io.BufferedReader, outfile: io.BufferedWriter, ttl: int | None = None, *, timeout: typing.Optional[float] = None) -> None:
+        """
+        Decrypts the Fernet token from infile and writes the plaintext content to outfile.
+        
+        Args:
+            timeout: Maximum time in seconds to allow for decryption. Defaults to the global default timeout or CRYPTOGRAPHY_DEFAULT_TIMEOUT environment variable.
+        """
+        try:
+            token = infile.read()
+            plaintext = self.decrypt(token, ttl)
+            outfile.write(plaintext)
+        except Exception as e:
+            raise add_exception_context(e, {
+                "operation": "decrypt_file",
+                "token_size": len(token),
+                "ttl": ttl,
+                "fernet_key_id": self._signing_key.hex()[:8] + "..."
+            })
 
     @staticmethod
     def _get_unverified_token_data(token: bytes | str) -> tuple[int, bytes]:

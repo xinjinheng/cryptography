@@ -8,11 +8,12 @@ import abc
 import typing
 
 from cryptography import utils
-from cryptography.exceptions import UnsupportedAlgorithm, _Reasons
+from cryptography.exceptions import UnsupportedAlgorithm, _Reasons, add_exception_context
 from cryptography.hazmat._oid import ObjectIdentifier
 from cryptography.hazmat.bindings._rust import openssl as rust_openssl
 from cryptography.hazmat.primitives import _serialization, hashes
 from cryptography.hazmat.primitives.asymmetric import utils as asym_utils
+from cryptography.utils.timeout import timeout
 
 
 class EllipticCurveOID:
@@ -405,7 +406,25 @@ class ECDSA(EllipticCurveSignatureAlgorithm):
         return self._deterministic_signing
 
 
-generate_private_key = rust_openssl.ec.generate_private_key
+@timeout(operation_type="ec_generate_private_key")
+def generate_private_key(
+    curve: EllipticCurve,
+    backend: backend.EllipticCurvePrivateKeyBackend | None = None,
+    *, timeout: typing.Optional[float] = None
+) -> EllipticCurvePrivateKey:
+    """
+    Generate an Elliptic Curve private key.
+
+    :param timeout: Maximum time in seconds to allow for key generation. Defaults to the global default timeout or CRYPTOGRAPHY_DEFAULT_TIMEOUT environment variable.
+    """
+    try:
+        return rust_openssl.ec.generate_private_key(curve, backend)
+    except Exception as e:
+        raise add_exception_context(e, {
+            "operation": "ec_generate_private_key",
+            "curve": curve.name,
+            "key_size": curve.key_size
+        })
 
 
 def derive_private_key(

@@ -9,10 +9,12 @@ import random
 import typing
 from math import gcd
 
+from cryptography.exceptions import add_exception_context
 from cryptography.hazmat.bindings._rust import openssl as rust_openssl
 from cryptography.hazmat.primitives import _serialization, hashes
 from cryptography.hazmat.primitives._asymmetric import AsymmetricPadding
 from cryptography.hazmat.primitives.asymmetric import utils as asym_utils
+from cryptography.utils.timeout import timeout
 
 
 class RSAPrivateKey(metaclass=abc.ABCMeta):
@@ -159,13 +161,27 @@ RSAPrivateNumbers = rust_openssl.rsa.RSAPrivateNumbers
 RSAPublicNumbers = rust_openssl.rsa.RSAPublicNumbers
 
 
+@timeout(operation_type="rsa_generate_private_key")
 def generate_private_key(
-    public_exponent: int,
-    key_size: int,
-    backend: typing.Any = None,
+    public_exponent: int = 65537,
+    key_size: int = 2048,
+    backend: backend.RSAPrivateKeyBackend | None = None,
+    *, timeout: typing.Optional[float] = None
 ) -> RSAPrivateKey:
+    """
+    Generate an RSA private key.
+
+    :param timeout: Maximum time in seconds to allow for key generation. Defaults to the global default timeout or CRYPTOGRAPHY_DEFAULT_TIMEOUT environment variable.
+    """
     _verify_rsa_parameters(public_exponent, key_size)
-    return rust_openssl.rsa.generate_private_key(public_exponent, key_size)
+    try:
+        return rust_openssl.rsa.generate_private_key(public_exponent, key_size)
+    except Exception as e:
+        raise add_exception_context(e, {
+            "operation": "rsa_generate_private_key",
+            "public_exponent": public_exponent,
+            "key_size": key_size
+        })
 
 
 def _verify_rsa_parameters(public_exponent: int, key_size: int) -> None:

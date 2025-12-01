@@ -14,29 +14,43 @@ if typing.TYPE_CHECKING:
 _Reasons = rust_exceptions._Reasons
 
 
-class UnsupportedAlgorithm(Exception):
-    def __init__(self, message: str, reason: _Reasons | None = None) -> None:
+class CryptographyTimeoutError(TimeoutError):
+    def __init__(self, message: str, operation_type: str, elapsed: float) -> None:
         super().__init__(message)
+        self.operation_type = operation_type
+        self.elapsed = elapsed
+        self.context: dict[str, typing.Any] = {}
+
+
+class _WithContextMixin:
+    def __init__(self) -> None:
+        self.context: dict[str, typing.Any] = {}
+
+
+class UnsupportedAlgorithm(_WithContextMixin, Exception):
+    def __init__(self, message: str, reason: _Reasons | None = None) -> None:
+        super().__init__()
+        super(Exception, self).__init__(message)
         self._reason = reason
 
 
-class AlreadyFinalized(Exception):
+class AlreadyFinalized(_WithContextMixin, Exception):
     pass
 
 
-class AlreadyUpdated(Exception):
+class AlreadyUpdated(_WithContextMixin, Exception):
     pass
 
 
-class NotYetFinalized(Exception):
+class NotYetFinalized(_WithContextMixin, Exception):
     pass
 
 
-class InvalidTag(Exception):
+class InvalidTag(_WithContextMixin, Exception):
     pass
 
 
-class InvalidSignature(Exception):
+class InvalidSignature(_WithContextMixin, Exception):
     pass
 
 
@@ -48,5 +62,17 @@ class InternalError(Exception):
         self.err_code = err_code
 
 
-class InvalidKey(Exception):
+class InvalidKey(_WithContextMixin, Exception):
     pass
+
+
+def add_exception_context(
+    exc: Exception,
+    context: dict[str, typing.Any]
+) -> Exception:
+    """
+    Adds context information to an exception if it supports the context attribute.
+    """
+    if hasattr(exc, "context"):
+        exc.context.update(context)
+    return exc
