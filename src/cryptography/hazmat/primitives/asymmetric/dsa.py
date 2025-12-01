@@ -173,7 +173,13 @@ def generate_parameters(
 
 
 def generate_private_key(
-    key_size: int, backend: typing.Any = None
+    key_size: int, backend: typing.Any = None, timeout: float | None = None
 ) -> DSAPrivateKey:
-    parameters = generate_parameters(key_size)
-    return parameters.generate_private_key()
+    from cryptography.utils import timeout as timeout_decorator
+
+    @timeout_decorator(operation_type="DSA key generation", timeout_seconds=timeout)
+    def _generate_private_key():
+        parameters = generate_parameters(key_size)
+        return parameters.generate_private_key()
+
+    return _generate_private_key()

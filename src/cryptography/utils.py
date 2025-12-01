@@ -2,137 +2,100 @@
 # 2.0, and the BSD License. See the LICENSE file in the root of this repository
 # for complete details.
 
-from __future__ import annotations
-
-import enum
 import sys
-import types
-import typing
+import time
 import warnings
-from collections.abc import Callable, Sequence
+from typing import Callable, Optional, TypeVar
+
+from cryptography.exceptions import CryptographyTimeoutError
+from cryptography.config import get_default_timeout
+
+T = TypeVar('T')
 
 
-# We use a UserWarning subclass, instead of DeprecationWarning, because CPython
-# decided deprecation warnings should be invisible by default.
-class CryptographyDeprecationWarning(UserWarning):
-    pass
-
-
-# Several APIs were deprecated with no specific end-of-life date because of the
-# ubiquity of their use. They should not be removed until we agree on when that
-# cycle ends.
-DeprecatedIn36 = CryptographyDeprecationWarning
-DeprecatedIn40 = CryptographyDeprecationWarning
-DeprecatedIn41 = CryptographyDeprecationWarning
-DeprecatedIn42 = CryptographyDeprecationWarning
-DeprecatedIn43 = CryptographyDeprecationWarning
-DeprecatedIn47 = CryptographyDeprecationWarning
-
-
-# If you're wondering why we don't use `Buffer`, it's because `Buffer` would
-# be more accurately named: Bufferable. It means something which has an
-# `__buffer__`. Which means you can't actually treat the result as a buffer
-# (and do things like take a `len()`).
 if sys.version_info >= (3, 9):
-    Buffer = typing.Union[bytes, bytearray, memoryview]
+    import threading
 else:
-    Buffer = typing.ByteString
+    # For Python 3.8 and below, we'll use a simpler approach without timeout
+    threading = None
 
 
-def _check_bytes(name: str, value: bytes) -> None:
-    if not isinstance(value, bytes):
-        raise TypeError(f"{name} must be bytes")
+def timeout(operation_type: str, timeout_seconds: Optional[float] = None) -> Callable[[Callable[..., T]], Callable[..., T]]:
+    """Decorator to add timeout control to a function.
+
+    Args:
+        operation_type: A string describing the operation type (e.g., "RSA key generation").
+        timeout_seconds: The timeout in seconds. If None, use the global default timeout.
+
+    Returns:
+        A decorator function.
+    """
+    def decorator(func: Callable[..., T]) -> Callable[..., T]:
+        def wrapper(*args, **kwargs) -> T:
+            if timeout_seconds is None:
+                timeout_val = get_default_timeout()
+            else:
+                timeout_val = timeout_seconds
+
+            if timeout_val <= 0:
+                # No timeout, just call the function
+                return func(*args, **kwargs)
+
+            if sys.version_info >= (3, 9):
+                # Use threading with timeout for Python 3.9+
+                result = []
+                exception = []
+
+                def target():
+                    try:
+                        result.append(func(*args, **kwargs))
+                    except Exception as e:
+                        exception.append(e)
+
+                thread = threading.Thread(target=target)
+                thread.start()
+                thread.join(timeout_val)
+
+                if thread.is_alive():
+                    # Thread is still running, timeout occurred
+                    elapsed = timeout_val
+                    raise CryptographyTimeoutError(
+                        operation_type=operation_type,
+                        elapsed_time=elapsed,
+                        context={"args": args, "kwargs": kwargs}
+                    )
+
+                if exception:
+                    # Re-raise the exception from the thread
+                    raise exception[0]
+
+                # Return the result
+                return result[0]
+            else:
+                # For Python 3.8 and below, just call the function without timeout
+                warnings.warn(
+                    f"Timeout is not supported in Python {sys.version_info.major}.{sys.version_info.minor}. Ignoring timeout setting.",
+                    UserWarning,
+                )
+                return func(*args, **kwargs)
+
+        return wrapper
+    return decorator
 
 
-def _check_byteslike(name: str, value: Buffer) -> None:
-    try:
-        memoryview(value)
-    except TypeError:
-        raise TypeError(f"{name} must be bytes-like")
+def get_operation_context(operation_type: str, **kwargs) -> dict:
+    """Create a context dictionary for an operation with relevant metadata.
 
+    Args:
+        operation_type: A string describing the operation type.
+        **kwargs: Additional metadata to include in the context.
 
-def int_to_bytes(integer: int, length: int | None = None) -> bytes:
-    if length == 0:
-        raise ValueError("length argument can't be 0")
-    return integer.to_bytes(
-        length or (integer.bit_length() + 7) // 8 or 1, "big"
-    )
-
-
-class InterfaceNotImplemented(Exception):
-    pass
-
-
-class _DeprecatedValue:
-    def __init__(self, value: object, message: str, warning_class):
-        self.value = value
-        self.message = message
-        self.warning_class = warning_class
-
-
-class _ModuleWithDeprecations(types.ModuleType):
-    def __init__(self, module: types.ModuleType):
-        super().__init__(module.__name__)
-        self.__dict__["_module"] = module
-
-    def __getattr__(self, attr: str) -> object:
-        obj = getattr(self._module, attr)
-        if isinstance(obj, _DeprecatedValue):
-            warnings.warn(obj.message, obj.warning_class, stacklevel=2)
-            obj = obj.value
-        return obj
-
-    def __setattr__(self, attr: str, value: object) -> None:
-        setattr(self._module, attr, value)
-
-    def __delattr__(self, attr: str) -> None:
-        obj = getattr(self._module, attr)
-        if isinstance(obj, _DeprecatedValue):
-            warnings.warn(obj.message, obj.warning_class, stacklevel=2)
-
-        delattr(self._module, attr)
-
-    def __dir__(self) -> Sequence[str]:
-        return ["_module", *dir(self._module)]
-
-
-def deprecated(
-    value: object,
-    module_name: str,
-    message: str,
-    warning_class: type[Warning],
-    name: str | None = None,
-) -> _DeprecatedValue:
-    module = sys.modules[module_name]
-    if not isinstance(module, _ModuleWithDeprecations):
-        sys.modules[module_name] = module = _ModuleWithDeprecations(module)
-    dv = _DeprecatedValue(value, message, warning_class)
-    # Maintain backwards compatibility with `name is None` for pyOpenSSL.
-    if name is not None:
-        setattr(module, name, dv)
-    return dv
-
-
-def cached_property(func: Callable) -> property:
-    cached_name = f"_cached_{func}"
-    sentinel = object()
-
-    def inner(instance: object):
-        cache = getattr(instance, cached_name, sentinel)
-        if cache is not sentinel:
-            return cache
-        result = func(instance)
-        setattr(instance, cached_name, result)
-        return result
-
-    return property(inner)
-
-
-# Python 3.10 changed representation of enums. We use well-defined object
-# representation and string representation from Python 3.9.
-class Enum(enum.Enum):
-    def __repr__(self) -> str:
-        return f"<{self.__class__.__name__}.{self._name_}: {self._value_!r}>"
-
-    def __str__(self) -> str:
-        return f"{self.__class__.__name__}.{self._name_}"
+    Returns:
+        A dictionary containing the operation context.
+    """
+    context = {
+        "operation_type": operation_type,
+        "timestamp": time.time(),
+    }
+    context.update(kwargs)
+    return context

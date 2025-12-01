@@ -405,7 +405,18 @@ class ECDSA(EllipticCurveSignatureAlgorithm):
         return self._deterministic_signing
 
 
-generate_private_key = rust_openssl.ec.generate_private_key
+def generate_private_key(
+    curve: EllipticCurve,
+    backend: typing.Any = None,
+    timeout: float | None = None,
+) -> EllipticCurvePrivateKey:
+    from cryptography.utils import timeout as timeout_decorator
+
+    @timeout_decorator(operation_type="EC key generation", timeout_seconds=timeout)
+    def _generate_private_key():
+        return rust_openssl.ec.generate_private_key(curve, backend)
+
+    return _generate_private_key()
 
 
 def derive_private_key(
